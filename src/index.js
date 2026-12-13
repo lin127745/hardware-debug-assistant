@@ -34,11 +34,20 @@ async function loadCase(issueKey) {
 }
 
 async function saveCase(issueKey, debugCase) {
+  // A case without updatedAt has never been saved. Label it on its first save, whichever
+  // action saves first, so find-similar-cases (which filters on this label) can see it.
+  const isNew = !debugCase.updatedAt;
   debugCase.updatedAt = new Date().toISOString();
   await jira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, {
     method: 'PUT',
     body: JSON.stringify(debugCase),
   });
+  if (isNew) {
+    await jira(route`/rest/api/3/issue/${issueKey}`, {
+      method: 'PUT',
+      body: JSON.stringify({ update: { labels: [{ add: CASE_LABEL }] } }),
+    });
+  }
 }
 
 // Jira descriptions are Atlassian Document Format trees; the agent only needs the text.
@@ -71,14 +80,7 @@ export async function updateCase(payload) {
   for (const field of CASE_FIELDS) {
     if (payload[field]) debugCase[field] = payload[field];
   }
-  const isNew = !debugCase.updatedAt;
   await saveCase(issueKey, debugCase);
-  if (isNew) {
-    await jira(route`/rest/api/3/issue/${issueKey}`, {
-      method: 'PUT',
-      body: JSON.stringify({ update: { labels: [{ add: CASE_LABEL }] } }),
-    });
-  }
   return { issueKey, saved: true, debugCase };
 }
 
